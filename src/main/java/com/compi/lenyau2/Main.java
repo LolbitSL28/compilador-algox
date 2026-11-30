@@ -13,7 +13,7 @@ import java.util.List;
 public class Main {
     public static void main(String[] args) {
 
-        String file = "ejemplo.algox";
+        String file = "pruebaspolish.algox";
         Path path = Paths.get(file);
 
         try {
@@ -61,6 +61,15 @@ public class Main {
 
             } else {
                 System.out.println("Análisis semántico exitoso. El programa es válido.");
+
+                // Polish
+                System.out.println("\n--POLISH--");
+
+                PolishVisitor polish = new PolishVisitor();
+                prog.accept(polish);
+                for (String p : polish.getPolish()) {
+                    System.out.print(p + " | ");
+                }
             }
 
         } catch (IOException e) {
