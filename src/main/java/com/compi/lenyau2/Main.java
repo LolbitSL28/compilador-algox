@@ -13,7 +13,7 @@ import java.util.List;
 public class Main {
     public static void main(String[] args) {
 
-        String file = "pruebaspolish.algox";
+        String file = "pruebasoptimizacion.algox";
         Path path = Paths.get(file);
 
         try {
@@ -70,6 +70,14 @@ public class Main {
                 for (String p : polish.getPolish()) {
                     System.out.print(p + " | ");
                 }
+
+                System.out.println("\n--OPTIMIZACION--");
+                List<String> optimizado = Optimizacion.optimizar(polish.getPolish());
+                for (String p : optimizado) {
+                    System.out.print(p + " | ");
+                }
+                System.out.println();
+
             }
 
         } catch (IOException e) {
