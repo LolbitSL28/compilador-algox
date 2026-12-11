@@ -1,5 +1,6 @@
 package com.compi.lenyau2;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Paths;
@@ -85,11 +86,46 @@ public class Main {
                 String assembly = gen.generar();
                 System.out.println(assembly);
                 Files.writeString(Paths.get("output.asm"), assembly);
+                ensamblarYEnlazar("output");
             }
 
         } catch (IOException e) {
             System.out.println("Error al leer el archivo: " + e.getMessage());
         }
-
     }
+
+    private static void ensamblarYEnlazar(String baseName) {
+        try {
+            File dirProyecto = new File(".");
+
+            String rutaUasm = "C:\\UASM\\uasm64.exe";
+            String rutaJwlink = "C:\\UASM\\JWlink.exe";
+
+            ProcessBuilder pbUasm = new ProcessBuilder(rutaUasm, "-mz", baseName + ".asm");
+            pbUasm.directory(dirProyecto);
+            pbUasm.inheritIO();
+            int exitUasm = pbUasm.start().waitFor();
+
+            if (exitUasm != 0) {
+                System.out.println("Error al ensamblar con UASM (código: " + exitUasm + ")");
+                return;
+            }
+
+            ProcessBuilder pbLink = new ProcessBuilder(rutaJwlink, "format", "dos", "file", baseName + ".obj");
+            pbLink.directory(dirProyecto);
+            pbLink.inheritIO();
+            int exitLink = pbLink.start().waitFor();
+
+            if (exitLink != 0) {
+                System.out.println("Error al enlazar con JWlink (código: " + exitLink + ")");
+                return;
+            }
+
+            System.out.println("Compilación exitosa: se generaron " + baseName + ".obj y " + baseName + ".exe");
+
+        } catch (IOException | InterruptedException e) {
+            System.out.println("Error ejecutando UASM/JWlink: " + e.getMessage());
+        }
+    }
+
 }
