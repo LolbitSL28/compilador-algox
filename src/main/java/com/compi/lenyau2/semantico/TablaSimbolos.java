@@ -17,4 +17,8 @@ public class TablaSimbolos {
     public TipoDato obtener(String nombre) {
         return tabla.getOrDefault(nombre, TipoDato.ERROR);
     }
+
+    public Map<String, TipoDato> getMap() {
+        return tabla;
+    }
 }

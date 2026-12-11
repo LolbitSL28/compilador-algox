@@ -13,7 +13,7 @@ public class PolishVisitor implements Visitor<Void> {
     }
 
     private String nuevaEtiqueta() {
-        return "L" + (++labelCount);
+        return "_L" + (++labelCount);
     }
 
     @Override

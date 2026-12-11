@@ -1,0 +1,646 @@
+; ============================================================================
+; MACROS.MAC - Libreria de macros del compilador de AlgoX
+; Solo incluye lo que el lenguaje necesita (gramatica AlgoX v4).
+;
+; REQUISITOS DEL PROGRAMA GENERADO
+;   .MODEL SMALL
+;   .386                 ; solo para imprimir reales (registros de 32 bits)
+;   .387                 ; coprocesador, para las variables real
+;   Dentro de .DATA se invoca una vez:  DATOS_RUNTIME
+;
+; TIPOS Y COMO SE DECLARAN LAS VARIABLES
+;   int      nombre  DW 0               (entero de 16 bits con signo)
+;   real     nombre  REAL4 0.0          (flotante de 32 bits, usa el FPU)
+;   string   nombre  DB 81 DUP('$')     (cadena terminada en '$', max. 80)
+;   Una cadena literal se declara como:  CAD1 DB 'Hola','$'
+;
+; CONVENCIONES
+;   - Verdadero = 1, falso = 0 (resultado de relacionales y logicos).
+;   - Una condicion distinta de 0 se considera verdadera (JF salta si es 0).
+;   - Los resultados de expresiones se dejan en variables temporales; el
+;     destino de una macro no debe ser a la vez el segundo operando.
+;   - Las macros conservan los registros que usan, salvo el FPU, donde
+;     cada macro deja la pila del coprocesador como la encontro.
+;
+; CORRESPONDENCIA CON EL POSTFIJO
+;   x e :=       I_ASIGNAR / R_ASIGNAR / S_ASIGNAR
+;   a b +        SUMAR / R_SUMAR / CONCATENAR       (analogo: - * /)
+;   a b <        I_MENOR / R_MENOR                  (analogo: <= = <> > >=)
+;   a b and      AND_L          a b or   OR_L          a not   NOT_L
+;   cond Ln BRF  JF cond, Ln
+;   Ln BRI       JMP Ln                             (instruccion directa)
+;   x READ       READ_I / READ_R / READ_S
+;   e WRITE      WRITE_I / WRITE_R / WRITE
+; ============================================================================
+
+
+; ----------------------------------------------------------------------------
+; DATOS QUE REQUIEREN LAS MACROS (se invoca una vez dentro de .DATA)
+; ----------------------------------------------------------------------------
+DATOS_RUNTIME MACRO
+	BUFLEC		DB 80, 0, 82 DUP(0)	; buffer de lectura del teclado (INT 21H/0AH)
+	TMPW		DW 0			; entero auxiliar para cargar al FPU
+	TMP32		DD 0			; entero de 32 bits para imprimir reales
+	DIEZ		REAL4 10.0
+	CIEN		REAL4 100.0
+	MSG_DIV0	DB 13, 10, 'Error de ejecucion: division entre cero', 13, 10, '$'
+	ENDM
+
+
+; ----------------------------------------------------------------------------
+; AUXILIAR INTERNO: avanza a la linea siguiente despues de un READ
+; ----------------------------------------------------------------------------
+NUEVA_LINEA MACRO
+		PUSH AX
+		PUSH DX
+		MOV AH, 2
+		MOV DL, 13
+		INT 21H
+		MOV DL, 10
+		INT 21H
+		POP DX
+		POP AX
+	ENDM
+
+
+; ----------------------------------------------------------------------------
+; ASIGNACION
+; ----------------------------------------------------------------------------
+I_ASIGNAR MACRO OPERANDO1, OPERANDO2
+		PUSH AX
+		MOV AX, OPERANDO2
+		MOV OPERANDO1, AX
+		POP AX
+	ENDM
+
+R_ASIGNAR MACRO OPERANDO1, OPERANDO2
+		FLD OPERANDO2
+		FSTP OPERANDO1
+	ENDM
+
+; Copia la cadena de OPERANDO2 en OPERANDO1 hasta el '$' (inclusive)
+S_ASIGNAR MACRO OPERANDO1, OPERANDO2
+	LOCAL CICLO
+		PUSH AX
+		PUSH SI
+		PUSH DI
+		LEA SI, OPERANDO2
+		LEA DI, OPERANDO1
+	CICLO:
+		MOV AL, [SI]
+		MOV [DI], AL
+		INC SI
+		INC DI
+		CMP AL, '$'
+		JNE CICLO
+		POP DI
+		POP SI
+		POP AX
+	ENDM
+
+; Conversion de entero a real (cuando se mezclan int y real en una expresion)
+I2R MACRO ENTERO, VALOR_R
+		FILD ENTERO
+		FSTP VALOR_R
+	ENDM
+
+
+; ----------------------------------------------------------------------------
+; ARITMETICA ENTERA
+; ----------------------------------------------------------------------------
+SUMAR MACRO OPERANDO1, OPERANDO2, RESULTADO
+		PUSH AX
+		MOV AX, OPERANDO1
+		ADD AX, OPERANDO2
+		MOV RESULTADO, AX
+		POP AX
+	ENDM
+
+RESTA MACRO OPERANDO1, OPERANDO2, RESULTADO
+		PUSH AX
+		MOV AX, OPERANDO1
+		SUB AX, OPERANDO2
+		MOV RESULTADO, AX
+		POP AX
+	ENDM
+
+MULTI MACRO OPERANDO1, OPERANDO2, RESULTADO
+		PUSH AX
+		PUSH BX
+		PUSH DX
+		MOV AX, OPERANDO1
+		MOV BX, OPERANDO2
+		IMUL BX
+		MOV RESULTADO, AX
+		POP DX
+		POP BX
+		POP AX
+	ENDM
+
+DIVIDE MACRO OPERANDO1, OPERANDO2, RESULTADO
+	LOCAL DIV_OK
+		PUSH AX
+		PUSH BX
+		PUSH DX
+		MOV BX, OPERANDO2
+		OR BX, BX
+		JNZ DIV_OK
+		LEA DX, MSG_DIV0
+		MOV AH, 09H
+		INT 21H
+		MOV AX, 4C01H
+		INT 21H
+	DIV_OK:
+		MOV AX, OPERANDO1
+		CWD
+		IDIV BX
+		MOV RESULTADO, AX
+		POP DX
+		POP BX
+		POP AX
+	ENDM
+
+
+; ----------------------------------------------------------------------------
+; ARITMETICA REAL (FPU)
+; ----------------------------------------------------------------------------
+R_SUMAR MACRO OPERANDO1, OPERANDO2, RESULTADO
+		FLD OPERANDO1
+		FADD OPERANDO2
+		FSTP RESULTADO
+	ENDM
+
+R_RESTA MACRO OPERANDO1, OPERANDO2, RESULTADO
+		FLD OPERANDO1
+		FSUB OPERANDO2
+		FSTP RESULTADO
+	ENDM
+
+R_MULTI MACRO OPERANDO1, OPERANDO2, RESULTADO
+		FLD OPERANDO1
+		FMUL OPERANDO2
+		FSTP RESULTADO
+	ENDM
+
+R_DIVIDE MACRO OPERANDO1, OPERANDO2, RESULTADO
+		FLD OPERANDO1
+		FDIV OPERANDO2
+		FSTP RESULTADO
+	ENDM
+
+
+; ----------------------------------------------------------------------------
+; CADENAS: concatenacion (OPERANDO1 + OPERANDO2 -> RESULTADO)
+; RESULTADO debe ser una variable distinta de OPERANDO2.
+; ----------------------------------------------------------------------------
+CONCATENAR MACRO OPERANDO1, OPERANDO2, RESULTADO
+	LOCAL CICLO1
+	LOCAL FIN1
+	LOCAL CICLO2
+		PUSH AX
+		PUSH SI
+		PUSH DI
+		LEA SI, OPERANDO1
+		LEA DI, RESULTADO
+	CICLO1:
+		MOV AL, [SI]
+		CMP AL, '$'
+		JE FIN1
+		MOV [DI], AL
+		INC SI
+		INC DI
+		JMP CICLO1
+	FIN1:
+		LEA SI, OPERANDO2
+	CICLO2:
+		MOV AL, [SI]
+		MOV [DI], AL
+		INC SI
+		INC DI
+		CMP AL, '$'
+		JNE CICLO2
+		POP DI
+		POP SI
+		POP AX
+	ENDM
+
+
+; ----------------------------------------------------------------------------
+; RELACIONALES ENTEROS  (resultado: 1 verdadero, 0 falso)
+; ----------------------------------------------------------------------------
+I_REL MACRO OPERANDO1, OPERANDO2, RESULTADO, SALTO
+	LOCAL VERDADERO
+	LOCAL FIN
+		PUSH AX
+		MOV AX, OPERANDO1
+		CMP AX, OPERANDO2
+		SALTO VERDADERO
+		MOV RESULTADO, 0
+		JMP FIN
+	VERDADERO:
+		MOV RESULTADO, 1
+	FIN:
+		POP AX
+	ENDM
+
+I_MENOR		MACRO OPERANDO1, OPERANDO2, RESULTADO
+		I_REL OPERANDO1, OPERANDO2, RESULTADO, JL
+	ENDM
+I_MENORIGUAL	MACRO OPERANDO1, OPERANDO2, RESULTADO
+		I_REL OPERANDO1, OPERANDO2, RESULTADO, JLE
+	ENDM
+I_IGUAL		MACRO OPERANDO1, OPERANDO2, RESULTADO
+		I_REL OPERANDO1, OPERANDO2, RESULTADO, JE
+	ENDM
+I_DIFERENTES	MACRO OPERANDO1, OPERANDO2, RESULTADO
+		I_REL OPERANDO1, OPERANDO2, RESULTADO, JNE
+	ENDM
+I_MAYOR		MACRO OPERANDO1, OPERANDO2, RESULTADO
+		I_REL OPERANDO1, OPERANDO2, RESULTADO, JG
+	ENDM
+I_MAYORIGUAL	MACRO OPERANDO1, OPERANDO2, RESULTADO
+		I_REL OPERANDO1, OPERANDO2, RESULTADO, JGE
+	ENDM
+
+
+; ----------------------------------------------------------------------------
+; RELACIONALES REALES (FPU)
+; Se compara OPERANDO1 contra OPERANDO2 y el estado del FPU pasa a las
+; banderas con SAHF, por eso se usan los saltos sin signo (JB, JA, ...).
+; ----------------------------------------------------------------------------
+R_REL MACRO OPERANDO1, OPERANDO2, RESULTADO, SALTO
+	LOCAL VERDADERO
+	LOCAL FIN
+		PUSH AX
+		FLD OPERANDO2
+		FLD OPERANDO1
+		FCOMPP
+		FSTSW AX
+		SAHF
+		SALTO VERDADERO
+		MOV RESULTADO, 0
+		JMP FIN
+	VERDADERO:
+		MOV RESULTADO, 1
+	FIN:
+		POP AX
+	ENDM
+
+R_MENOR		MACRO OPERANDO1, OPERANDO2, RESULTADO
+		R_REL OPERANDO1, OPERANDO2, RESULTADO, JB
+	ENDM
+R_MENORIGUAL	MACRO OPERANDO1, OPERANDO2, RESULTADO
+		R_REL OPERANDO1, OPERANDO2, RESULTADO, JBE
+	ENDM
+R_IGUAL		MACRO OPERANDO1, OPERANDO2, RESULTADO
+		R_REL OPERANDO1, OPERANDO2, RESULTADO, JE
+	ENDM
+R_DIFERENTES	MACRO OPERANDO1, OPERANDO2, RESULTADO
+		R_REL OPERANDO1, OPERANDO2, RESULTADO, JNE
+	ENDM
+R_MAYOR		MACRO OPERANDO1, OPERANDO2, RESULTADO
+		R_REL OPERANDO1, OPERANDO2, RESULTADO, JA
+	ENDM
+R_MAYORIGUAL	MACRO OPERANDO1, OPERANDO2, RESULTADO
+		R_REL OPERANDO1, OPERANDO2, RESULTADO, JAE
+	ENDM
+
+
+; ----------------------------------------------------------------------------
+; OPERADORES LOGICOS (operan sobre 0 / distinto de 0, resultado 0 o 1)
+; ----------------------------------------------------------------------------
+AND_L MACRO OPERANDO1, OPERANDO2, RESULTADO
+	LOCAL FALSO
+	LOCAL FIN
+		CMP OPERANDO1, 0
+		JE FALSO
+		CMP OPERANDO2, 0
+		JE FALSO
+		MOV RESULTADO, 1
+		JMP FIN
+	FALSO:
+		MOV RESULTADO, 0
+	FIN:
+	ENDM
+
+OR_L MACRO OPERANDO1, OPERANDO2, RESULTADO
+	LOCAL VERDADERO
+	LOCAL FIN
+		CMP OPERANDO1, 0
+		JNE VERDADERO
+		CMP OPERANDO2, 0
+		JNE VERDADERO
+		MOV RESULTADO, 0
+		JMP FIN
+	VERDADERO:
+		MOV RESULTADO, 1
+	FIN:
+	ENDM
+
+NOT_L MACRO OPERANDO1, RESULTADO
+	LOCAL VERDADERO
+	LOCAL FIN
+		CMP OPERANDO1, 0
+		JE VERDADERO
+		MOV RESULTADO, 0
+		JMP FIN
+	VERDADERO:
+		MOV RESULTADO, 1
+	FIN:
+	ENDM
+
+
+; ----------------------------------------------------------------------------
+; SALTO CONDICIONAL: BRF del postfijo (salta a DESTINO si la condicion es 0).
+; Se usa JMP para el salto, asi no hay limite de distancia (los saltos
+; condicionales de 8086 solo alcanzan +-127 bytes). BRI es un JMP directo.
+; ----------------------------------------------------------------------------
+JF MACRO VALOR1, DESTINO
+	LOCAL SIGUE
+		CMP VALOR1, 0
+		JNE SIGUE
+		JMP DESTINO
+	SIGUE:
+	ENDM
+
+
+; ----------------------------------------------------------------------------
+; SALIDA
+; ----------------------------------------------------------------------------
+; Escribe una cadena terminada en '$'
+WRITE MACRO MENSAJE
+		PUSH AX
+		PUSH DX
+		LEA DX, MENSAJE
+		MOV AH, 09H
+		INT 21H
+		POP DX
+		POP AX
+	ENDM
+
+; Escribe un entero de 16 bits con signo
+WRITE_I MACRO ENTERO
+	LOCAL POSITIVO
+	LOCAL DIVIDIR
+	LOCAL IMPRIMIR
+		PUSH AX
+		PUSH BX
+		PUSH CX
+		PUSH DX
+		MOV AX, ENTERO
+		CMP AX, 0
+		JGE POSITIVO
+		PUSH AX
+		MOV AH, 2
+		MOV DL, '-'
+		INT 21H
+		POP AX
+		NEG AX
+	POSITIVO:
+		MOV BX, 10
+		XOR CX, CX
+	DIVIDIR:
+		XOR DX, DX
+		DIV BX
+		PUSH DX
+		INC CX
+		OR AX, AX
+		JNZ DIVIDIR
+	IMPRIMIR:
+		POP DX
+		ADD DL, '0'
+		MOV AH, 2
+		INT 21H
+		LOOP IMPRIMIR
+		POP DX
+		POP CX
+		POP BX
+		POP AX
+	ENDM
+
+; Escribe un real con dos decimales (rango aproximado +-21,000,000)
+WRITE_R MACRO VALOR_R
+	LOCAL POSITIVO
+	LOCAL DIVIDIR
+	LOCAL ENTERA
+	LOCAL DECIMAL
+		PUSH EAX
+		PUSH ECX
+		PUSH EDX
+		PUSH SI
+		FLD VALOR_R
+		FMUL CIEN
+		FISTP TMP32
+		MOV EAX, TMP32
+		OR EAX, EAX
+		JNS POSITIVO
+		NEG EAX
+		PUSH EAX
+		MOV AH, 2
+		MOV DL, '-'
+		INT 21H
+		POP EAX
+	POSITIVO:
+		MOV ECX, 10
+		XOR SI, SI
+	DIVIDIR:
+		XOR EDX, EDX
+		DIV ECX
+		PUSH DX
+		INC SI
+		CMP SI, 3
+		JB DIVIDIR
+		OR EAX, EAX
+		JNZ DIVIDIR
+		MOV CX, SI
+		SUB CX, 2
+	ENTERA:
+		POP DX
+		ADD DL, '0'
+		MOV AH, 2
+		INT 21H
+		LOOP ENTERA
+		MOV AH, 2
+		MOV DL, '.'
+		INT 21H
+		MOV CX, 2
+	DECIMAL:
+		POP DX
+		ADD DL, '0'
+		MOV AH, 2
+		INT 21H
+		LOOP DECIMAL
+		POP SI
+		POP EDX
+		POP ECX
+		POP EAX
+	ENDM
+
+
+; ----------------------------------------------------------------------------
+; ENTRADA (teclado). Cada lectura termina con salto de linea.
+; ----------------------------------------------------------------------------
+; Lee un entero con signo opcional
+READ_I MACRO ENTERO
+	LOCAL POSITIVO
+	LOCAL DIGITO
+	LOCAL FIN
+	LOCAL GUARDAR
+		PUSH AX
+		PUSH BX
+		PUSH CX
+		PUSH DX
+		PUSH SI
+		LEA DX, BUFLEC
+		MOV AH, 0AH
+		INT 21H
+		NUEVA_LINEA
+		LEA SI, BUFLEC + 2
+		XOR AX, AX
+		XOR CX, CX
+		CMP BYTE PTR [SI], '-'
+		JNE DIGITO
+		MOV CX, 1
+		INC SI
+	DIGITO:
+		MOV BL, [SI]
+		CMP BL, '0'
+		JB FIN
+		CMP BL, '9'
+		JA FIN
+		MOV DX, 10
+		MUL DX
+		SUB BL, '0'
+		XOR BH, BH
+		ADD AX, BX
+		INC SI
+		JMP DIGITO
+	FIN:
+		CMP CX, 0
+		JE GUARDAR
+		NEG AX
+	GUARDAR:
+		MOV ENTERO, AX
+		POP SI
+		POP DX
+		POP CX
+		POP BX
+		POP AX
+	ENDM
+
+; Lee un real: signo opcional, parte entera y parte decimal opcional (con punto)
+READ_R MACRO VALOR_R
+	LOCAL SINSIGNO
+	LOCAL ENTERA
+	LOCAL PUNTO
+	LOCAL DECIMALES
+	LOCAL ESCALAR
+	LOCAL CICLO_ESC
+	LOCAL SIGNO
+	LOCAL GUARDAR
+		PUSH AX
+		PUSH BX
+		PUSH CX
+		PUSH DX
+		PUSH SI
+		PUSH DI
+		LEA DX, BUFLEC
+		MOV AH, 0AH
+		INT 21H
+		NUEVA_LINEA
+		LEA SI, BUFLEC + 2
+		XOR CX, CX
+		XOR DI, DI
+		CMP BYTE PTR [SI], '-'
+		JNE SINSIGNO
+		MOV CX, 1
+		INC SI
+	SINSIGNO:
+		FLDZ
+	ENTERA:
+		MOV BL, [SI]
+		CMP BL, '0'
+		JB PUNTO
+		CMP BL, '9'
+		JA PUNTO
+		SUB BL, '0'
+		XOR BH, BH
+		MOV TMPW, BX
+		FMUL DIEZ
+		FILD TMPW
+		FADDP ST(1), ST
+		INC SI
+		JMP ENTERA
+	PUNTO:
+		CMP BYTE PTR [SI], '.'
+		JNE SIGNO
+		INC SI
+	DECIMALES:
+		MOV BL, [SI]
+		CMP BL, '0'
+		JB ESCALAR
+		CMP BL, '9'
+		JA ESCALAR
+		SUB BL, '0'
+		XOR BH, BH
+		MOV TMPW, BX
+		FMUL DIEZ
+		FILD TMPW
+		FADDP ST(1), ST
+		INC DI
+		INC SI
+		JMP DECIMALES
+	ESCALAR:
+		MOV DX, DI
+		OR DX, DX
+		JZ SIGNO
+	CICLO_ESC:
+		FDIV DIEZ
+		DEC DX
+		JNZ CICLO_ESC
+	SIGNO:
+		CMP CX, 0
+		JE GUARDAR
+		FCHS
+	GUARDAR:
+		FSTP VALOR_R
+		POP DI
+		POP SI
+		POP DX
+		POP CX
+		POP BX
+		POP AX
+	ENDM
+
+; Lee una cadena (hasta 80 caracteres) y la deja terminada en '$'
+READ_S MACRO CADENA
+	LOCAL CICLO
+	LOCAL FIN
+		PUSH AX
+		PUSH CX
+		PUSH DX
+		PUSH SI
+		PUSH DI
+		LEA DX, BUFLEC
+		MOV AH, 0AH
+		INT 21H
+		NUEVA_LINEA
+		MOV CL, BUFLEC + 1
+		XOR CH, CH
+		LEA SI, BUFLEC + 2
+		LEA DI, CADENA
+		JCXZ FIN
+	CICLO:
+		MOV AL, [SI]
+		MOV [DI], AL
+		INC SI
+		INC DI
+		LOOP CICLO
+	FIN:
+		MOV BYTE PTR [DI], '$'
+		POP DI
+		POP SI
+		POP DX
+		POP CX
+		POP AX
+	ENDM

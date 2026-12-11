@@ -13,7 +13,7 @@ import java.util.List;
 public class Main {
     public static void main(String[] args) {
 
-        String file = "pruebasoptimizacion.algox";
+        String file = "ejemplo.algox";
         Path path = Paths.get(file);
 
         try {
@@ -22,7 +22,7 @@ public class Main {
 
             Lexer lexer = new Lexer(contenido);
             TokenList listaTokens = lexer.analizeToken();
-            System.out.println("--ANALSISIS LEXICO--");
+            System.out.println("--ANALISIS LEXICO--");
             System.out.println("Tokens generados:");
             TokenList current = listaTokens;
             while (current != null) {
@@ -33,7 +33,7 @@ public class Main {
                 current = current.getNext();
             }
             // Parser
-            System.out.println("\n--ANALSISIS SINTACTICO--");
+            System.out.println("\n--ANALISIS SINTACTICO--");
             Parser parser = new Parser(listaTokens);
             Programa prog = parser.parse();
 
@@ -48,7 +48,7 @@ public class Main {
             System.out.println("\nAnálisis sintáctico exitoso. Sentencias principales: " + prog.sentencias.size());
 
             // Resolver (Analisis semantico)
-            System.out.println("\n--ANALSISIS SEMANTICO--");
+            System.out.println("\n--ANALISIS SEMANTICO--");
             Resolver resolver = new Resolver();
             prog.accept(resolver);
             List<String> erroresSemanticos = resolver.getErrores();
@@ -58,6 +58,7 @@ public class Main {
                 for (String e : erroresSemanticos) {
                     System.out.println("  " + e);
                 }
+                return;
 
             } else {
                 System.out.println("Análisis semántico exitoso. El programa es válido.");
@@ -78,6 +79,12 @@ public class Main {
                 }
                 System.out.println();
 
+                // Assembly
+                System.out.println("\n--ENSAMBLADOR--");
+                AssemblyGen gen = new AssemblyGen(optimizado, resolver.getTabla());
+                String assembly = gen.generar();
+                System.out.println(assembly);
+                Files.writeString(Paths.get("output.asm"), assembly);
             }
 
         } catch (IOException e) {

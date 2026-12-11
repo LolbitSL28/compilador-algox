@@ -9,6 +9,10 @@ public class Resolver implements Visitor<TipoDato> {
     private final TablaSimbolos tabla = new TablaSimbolos();
     private final List<String> errores = new ArrayList<>();
 
+    public TablaSimbolos getTabla() {
+        return tabla;
+    }
+
     public List<String> getErrores() {
         return errores;
     }
